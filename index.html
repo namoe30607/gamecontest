@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>숲속 미로 탈출</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: "Pretendard", "Apple SD Gothic Neo", sans-serif;
+      background: radial-gradient(circle at top, #1d3f2b, #09150e);
+      color: #ecfdf5;
+      touch-action: none;
+      padding: 12px;
+    }
+    .hud {
+      width: 680px;
+      max-width: 95vw;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      padding: 10px 16px;
+      background: rgba(14, 37, 23, 0.9);
+      border: 1px solid #3c7552;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .hud span.highlight {
+      color: #fde047;
+    }
+    .stage-wrap {
+      position: relative;
+      width: 680px;
+      height: 520px;
+      max-width: 95vw;
+      aspect-ratio: 680 / 520;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 3px solid #4d8b65;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      background: #132a1c;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(8, 18, 12, 0.72);
+      backdrop-filter: blur(2px);
+      transition: background 0.35s ease;
+      z-index: 20;
+    }
+    .overlay.gameover {
+      background: rgba(4, 7, 6, 0.88);
+    }
+    .overlay.hidden {
+      display: none;
+    }
+    .prompt-small {
+      font-size: 13px;
+      color: #bbf7d0;
+      letter-spacing: 0.04em;
+      margin-bottom: 12px;
+      opacity: 0.95;
+    }
+    .gameover-title {
+      font-size: 28px;
+      font-weight: 800;
+      color: #fca5a5;
+      margin-bottom: 8px;
+    }
+    .gameover-sub {
+      font-size: 14px;
+      color: #d1fae5;
+      margin-bottom: 20px;
+      text-align: center;
+      padding: 0 16px;
+    }
+    .action-btn {
+      padding: 14px 38px;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: #092112;
+      background: linear-gradient(180deg, #86efac, #22c55e);
+      border: none;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(34, 197, 94, 0.4);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .action-btn:hover {
+      transform: scale(1.05);
+      filter: brightness(1.06);
+    }
+    .action-btn:active {
+      transform: scale(0.98);
+    }
+
+    /* 우측 하단 조이스틱 */
+    .joystick-zone {
+      position: absolute;
+      right: 18px;
+      bottom: 18px;
+      width: 116px;
+      height: 116px;
+      border-radius: 50%;
+      background: rgba(12, 31, 20, 0.68);
+      border: 2px solid rgba(134, 239, 172, 0.52);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+      z-index: 15;
+      touch-action: none;
+    }
+    .joystick-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 46px;
+      height: 46px;
+      margin-left: -23px;
+      margin-top: -23px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #bbf7d0, #22c55e);
+      border: 2px solid #ecfdf5;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      pointer-events: none;
+    }
+    .help {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #a7f3d0;
+      opacity: 0.85;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div>레벨: <span id="levelText" class="highlight">1</span></div>
+    <div>목숨: <span id="livesText" class="highlight">♥♥♥</span></div>
+    <div>보석: <span id="gemsText" class="highlight">0</span></div>
+  </div>
+
+  <div class="stage-wrap">
+    <canvas id="mazeCanvas" width="680" height="520"></canvas>
+
+    <!-- 우측 하단 조이스틱 -->
+    <div id="joystickZone" class="joystick-zone" aria-label="이동 조이스틱">
+      <div id="joystickKnob" class="joystick-knob"></div>
+    </div>
+
+    <!-- 시작 화면 -->
+    <div id="startOverlay" class="overlay">
+      <div class="prompt-small">게임을 시작하시겠습니까?</div>
+      <button id="playBtn" class="action-btn">PLAY</button>
+    </div>
+
+    <!-- 게임 오버 화면 -->
+    <div id="gameoverOverlay" class="overlay gameover hidden">
+      <div class="gameover-title">GAME OVER</div>
+      <div id="gameoverSummary" class="gameover-sub">레벨 1에서 목숨을 모두 잃었습니다.</div>
+      <button id="replayBtn" class="action-btn">REPLAY</button>
+    </div>
+  </div>
+
+  <div class="help">
+    우측 하단 조이스틱(또는 방향키·WASD)으로 이동 · 보석으로 목숨 +1 · 위험 요소를 피해 출구로 가세요!
+  </div>
+
+  <script>
+    const canvas = document.getElementById("mazeCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const startOverlay = document.getElementById("startOverlay");
+    const gameoverOverlay = document.getElementById("gameoverOverlay");
+    const playBtn = document.getElementById("playBtn");
+    const replayBtn = document.getElementById("replayBtn");
+
+    const joystickZone = document.getElementById("joystickZone");
+    const joystickKnob = document.getElementById("joystickKnob");
+
+    const levelText = document.getElementById("levelText");
+    const livesText = document.getElementById("livesText");
+    const gemsText = document.getElementById("gemsText");
+    const gameoverSummary = document.getElementById("gameoverSummary");
+
+    const MAX_LIVES = 3;
+    let gameState = "START"; // "START" | "PLAYING" | "GAMEOVER"
+    let level = 1;
+    let lives = MAX_LIVES;
+    let gemsCollected = 0;
+
+    let cols = 19;
+    let rows = 15;
+    let cellW = canvas.width / cols;
+    let cellH = canvas.height / rows;
+    let grid = [];
+    let flowers = [];
+
+    let player = { x: 1, y: 1, drawX: 1, drawY: 1, invulnTimer: 0 };
+    let exitCell = { x: 17, y: 13 };
+    let gems = [];
+    let hazards = [];
+
+    const keys = {};
+    let joyVec = { x: 0, y: 0 };
+    let joyActive = false;
+    let joyPointerId = null;
+
+    let moveCooldown = 0;
+    let lastTime = 0;
+
+    window.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
+        e.preventDefault();
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      keys[e.key.toLowerCase()] = false;
+    });
+
+    function updateJoystick(clientX, clientY) {
+      const rect = joystickZone.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const maxRadius = rect.width * 0.36;
+
+      let dx = clientX - centerX;
+      let dy = clientY - centerY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+
+      joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+
+      const normDist = dist / maxRadius;
+      if (normDist > 0.22) {
+        joyVec.x = dx / maxRadius;
+        joyVec.y = dy / maxRadius;
+      } else {
+        joyVec.x = 0;
+        joyVec.y = 0;
+      }
+    }
+
+    function resetJoystick() {
+      joyActive = false;
+      joyPointerId = null;
+      joyVec.x = 0;
+      joyVec.y = 0;
+      joystickKnob.style.transform = "translate(0px, 0px)";
+    }
+
+    joystickZone.addEventListener("pointerdown", (e) => {
+      if (gameState !== "PLAYING") return;
+      e.stopPropagation();
+      joyActive = true;
+      joyPointerId = e.pointerId;
+      joystickZone.setPointerCapture(e.pointerId);
+      updateJoystick(e.clientX, e.clientY);
+    });
+
+    joystickZone.addEventListener("pointermove", (e) => {
+      if (!joyActive || e.pointerId !== joyPointerId) return;
+      e.stopPropagation();
+      updateJoystick(e.clientX, e.clientY);
+    });
+
+    joystickZone.addEventListener("pointerup", (e) => {
+      if (e.pointerId === joyPointerId) resetJoystick();
+    });
+
+    joystickZone.addEventListener("pointercancel", (e) => {
+      if (e.pointerId === joyPointerId) resetJoystick();
+    });
+
+    function updateHud() {
+      levelText.textContent = level;
+      livesText.textContent = "♥".repeat(Math.max(0, lives)) + (lives === 0 ? "없음" : "");
+      gemsText.textContent = gemsCollected;
+    }
+
+    function generateMaze(c, r) {
+      const maze = Array.from({ length: r }, () => Array(c).fill(1));
+
+      function carve(cx, cy) {
+        maze[cy][cx] = 0;
+        const dirs = [
+          [0, -2],
+          [2, 0],
+          [0, 2],
+          [-2, 0]
+        ].sort(() => Math.random() - 0.5);
+
+        for (const [dx, dy] of dirs) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx > 0 && nx < c - 1 && ny > 0 && ny < r - 1 && maze[ny][nx] === 1) {
+            maze[cy + dy / 2][cx + dx / 2] = 0;
+            carve(nx, ny);
+          }
+        }
+      }
+
+      carve(1, 1);
+
+      const extraOpenings = Math.min(28, level * 3);
+      for (let i = 0; i < extraOpenings; i++) {
+        const rx = 1 + Math.floor(Math.random() * (c - 2));
+        const ry = 1 + Math.floor(Math.random() * (r - 2));
+        if (maze[ry][rx] === 1 && !(rx === 1 && ry === 1)) {
+          maze[ry][rx] = 0;
+        }
+      }
+
+      return maze;
+    }
+
+    function buildFlowers() {
+      const palette = ["#f9a8d4", "#fde047", "#fbcfe8", "#c4b5fd"];
+      const list = [];
+      for (let y = 1; y < rows - 1; y++) {
+        for (let x = 1; x < cols - 1; x++) {
+          if (grid[y][x] === 0 && (x * 7 + y * 13) % 6 === 0) {
+            list.push({
+              x,
+              y,
+              color: palette[(x + y) % palette.length],
+              ox: 0.28 + (((x * 11 + y * 5) % 44) / 100),
+              oy: 0.28 + (((x * 3 + y * 17) % 44) / 100)
+            });
+          }
+        }
+      }
+      return list;
+    }
+
+    function getOpenCells(excludeSet = new Set()) {
+      const open = [];
+      for (let y = 1; y < rows - 1; y++) {
+        for (let x = 1; x < cols - 1; x++) {
+          if (grid[y][x] === 0 && !excludeSet.has(`${x},${y}`)) {
+            open.push({ x, y });
+          }
+        }
+      }
+      return open;
+    }
+
+    function setupLevel(lvl) {
+      cols = Math.min(35, 17 + lvl * 2);
+      rows = Math.min(25, 13 + lvl * 2);
+      cellW = canvas.width / cols;
+      cellH = canvas.height / rows;
+
+      grid = generateMaze(cols, rows);
+      player = { x: 1, y: 1, drawX: 1, drawY: 1, invulnTimer: 0 };
+      exitCell = { x: cols - 2, y: rows - 2 };
+      grid[exitCell.y][exitCell.x] = 0;
+      flowers = buildFlowers();
+
+      const used = new Set(["1,1", `${exitCell.x},${exitCell.y}`]);
+      const openCells = getOpenCells(used).sort(() => Math.random() - 0.5);
+
+      gems = [];
+      const gemCount = Math.min(6, 2 + Math.floor(lvl / 2));
+      for (let i = 0; i < gemCount && openCells.length > 0; i++) {
+        const cell = openCells.pop();
+        used.add(`${cell.x},${cell.y}`);
+        gems.push({
+          x: cell.x,
+          y: cell.y,
+          color: i % 2 === 0 ? "#fde047" : "#67e8f9",
+          pulse: Math.random() * Math.PI * 2
+        });
+      }
+
+      hazards = [];
+      const hazardCount = Math.min(16, 1 + lvl * 2);
+      const speed = Math.min(4.8, 1.35 + lvl * 0.32);
+
+      for (let i = 0; i < hazardCount && openCells.length > 0; i++) {
+        const cell = openCells.pop();
+        if (Math.abs(cell.x - 1) + Math.abs(cell.y - 1) < 3) continue;
+
+        const dirs = [
+          { dx: 1, dy: 0 },
+          { dx: -1, dy: 0 },
+          { dx: 0, dy: 1 },
+          { dx: 0, dy: -1 }
+        ].filter((d) => grid[cell.y + d.dy]?.[cell.x + d.dx] === 0);
+
+        const chosenDir =
+          dirs.length > 0 ? dirs[Math.floor(Math.random() * dirs.length)] : { dx: 0, dy: 0 };
+
+        hazards.push({
+          x: cell.x + 0.5,
+          y: cell.y + 0.5,
+          dx: chosenDir.dx,
+          dy: chosenDir.dy,
+          speed
+        });
+      }
+
+      updateHud();
+    }
+
+    function startNewGame() {
+      level = 1;
+      lives = MAX_LIVES;
+      gemsCollected = 0;
+      gameState = "PLAYING";
+      resetJoystick();
+      startOverlay.classList.add("hidden");
+      gameoverOverlay.classList.remove("gameover");
+      gameoverOverlay.classList.add("hidden");
+      setupLevel(level);
+    }
+
+    function triggerGameOver() {
+      gameState = "GAMEOVER";
+      resetJoystick();
+      gameoverSummary.textContent = `레벨 ${level}에서 목숨을 모두 잃었습니다. (획득 보석: ${gemsCollected}개)`;
+      gameoverOverlay.classList.add("gameover");
+      gameoverOverlay.classList.remove("hidden");
+    }
+
+    function damagePlayer() {
+      if (player.invulnTimer > 0 || gameState !== "PLAYING") return;
+      lives -= 1;
+      updateHud();
+      if (lives <= 0) {
+        triggerGameOver();
+      } else {
+        player.invulnTimer = 1.25;
+      }
+    }
+
+    function getMoveInput() {
+      let dx = 0;
+      let dy = 0;
+
+      if (keys["arrowup"] || keys["w"]) dy = -1;
+      else if (keys["arrowdown"] || keys["s"]) dy = 1;
+      else if (keys["arrowleft"] || keys["a"]) dx = -1;
+      else if (keys["arrowright"] || keys["d"]) dx = 1;
+      else if (Math.hypot(joyVec.x, joyVec.y) > 0.22) {
+        if (Math.abs(joyVec.x) > Math.abs(joyVec.y)) {
+          dx = joyVec.x > 0 ? 1 : -1;
+        } else {
+          dy = joyVec.y > 0 ? 1 : -1;
+        }
+      }
+
+      return { dx, dy };
+    }
+
+    function tryMovePlayer() {
+      const { dx, dy } = getMoveInput();
+      if (dx === 0 && dy === 0) return;
+
+      const nx = player.x + dx;
+      const ny = player.y + dy;
+      if (ny >= 0 && ny < rows && nx >= 0 && nx < cols && grid[ny][nx] === 0) {
+        player.x = nx;
+        player.y = ny;
+        moveCooldown = 0.11;
+
+        const gemIdx = gems.findIndex((g) => g.x === player.x && g.y === player.y);
+        if (gemIdx !== -1) {
+          gems.splice(gemIdx, 1);
+          lives += 1;
+          gemsCollected += 1;
+          updateHud();
+        }
+
+        if (player.x === exitCell.x && player.y === exitCell.y) {
+          level += 1;
+          setupLevel(level);
+        }
+      }
+    }
+
+    function updateHazards(dt) {
+      for (const h of hazards) {
+        if (h.dx === 0 && h.dy === 0) continue;
+
+        const nextX = h.x + h.dx * h.speed * dt;
+        const nextY = h.y + h.dy * h.speed * dt;
+
+        const margin = 0.35;
+        const checkX = Math.floor(nextX + Math.sign(h.dx) * margin);
+        const checkY = Math.floor(nextY + Math.sign(h.dy) * margin);
+
+        if (grid[checkY]?.[checkX] === 0) {
+          h.x = nextX;
+          h.y = nextY;
+        } else {
+          const gx = Math.floor(h.x);
+          const gy = Math.floor(h.y);
+          h.x = gx + 0.5;
+          h.y = gy + 0.5;
+
+          const options = [
+            { dx: 1, dy: 0 },
+            { dx: -1, dy: 0 },
+            { dx: 0, dy: 1 },
+            { dx: 0, dy: -1 }
+          ].filter((d) => grid[gy + d.dy]?.[gx + d.dx] === 0);
+
+          if (options.length > 0) {
+            const pick = options[Math.floor(Math.random() * options.length)];
+            h.dx = pick.dx;
+            h.dy = pick.dy;
+          }
+        }
+
+        const px = player.x + 0.5;
+        const py = player.y + 0.5;
+        const dist = Math.hypot(h.x - px, h.y - py);
+        if (dist < 0.52) {
+          damagePlayer();
+        }
+      }
+    }
+
+    function update(dt) {
+      if (gameState !== "PLAYING") return;
+
+      if (player.invulnTimer > 0) {
+        player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+      }
+
+      if (moveCooldown > 0) {
+        moveCooldown = Math.max(0, moveCooldown - dt);
+      } else {
+        tryMovePlayer();
+      }
+
+      player.drawX += (player.x - player.drawX) * Math.min(1, dt * 22);
+      player.drawY += (player.y - player.drawY) * Math.min(1, dt * 22);
+
+      for (const g of gems) {
+        g.pulse += dt * 4;
+      }
+
+      updateHazards(dt);
+    }
+
+    function drawForestMaze() {
+      ctx.fillStyle = "#172e20";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const px = x * cellW;
+          const py = y * cellH;
+
+          if (grid[y][x] === 1) {
+            ctx.fillStyle = "#2b573b";
+            ctx.fillRect(px, py, cellW + 0.5, cellH + 0.5);
+
+            ctx.fillStyle = "#3c7550";
+            ctx.fillRect(px + 2, py + 2, Math.max(0, cellW - 4), cellH * 0.42);
+          } else {
+            ctx.fillStyle = (x + y) % 2 === 0 ? "#22412c" : "#1e3b27";
+            ctx.fillRect(px, py, cellW + 0.5, cellH + 0.5);
+          }
+        }
+      }
+
+      const unit = Math.min(cellW, cellH);
+
+      // 숲속 꽃 장식
+      for (const fl of flowers) {
+        const fx = (fl.x + fl.ox) * cellW;
+        const fy = (fl.y + fl.oy) * cellH;
+        const fr = Math.max(2, unit * 0.09);
+
+        ctx.fillStyle = fl.color;
+        ctx.beginPath();
+        ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 빛의 출구
+      const ex = (exitCell.x + 0.5) * cellW;
+      const ey = (exitCell.y + 0.5) * cellH;
+      const grad = ctx.createRadialGradient(ex, ey, unit * 0.08, ex, ey, unit * 0.55);
+      grad.addColorStop(0, "#fef08a");
+      grad.addColorStop(0.6, "rgba(134, 239, 172, 0.78)");
+      grad.addColorStop(1, "rgba(134, 239, 172, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(ex, ey, unit * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 보석 (목숨 +1)
+      for (const g of gems) {
+        const gx = (g.x + 0.5) * cellW;
+        const gy = (g.y + 0.5) * cellH;
+        const scale = 1 + Math.sin(g.pulse) * 0.1;
+        const r = unit * 0.25 * scale;
+
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.fillStyle = g.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.2);
+        ctx.lineTo(r, 0);
+        ctx.lineTo(0, r * 1.2);
+        ctx.lineTo(-r, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 위험 장애물
+      for (const h of hazards) {
+        const hx = h.x * cellW;
+        const hy = h.y * cellH;
+        const hr = unit * 0.3;
+
+        ctx.fillStyle = "#ef4444";
+        ctx.beginPath();
+        ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#7f1d1d";
+        ctx.beginPath();
+        ctx.arc(hx, hy, hr * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 플레이어
+      if (player.invulnTimer <= 0 || Math.floor(player.invulnTimer * 14) % 2 === 0) {
+        const pCenterX = (player.drawX + 0.5) * cellW;
+        const pCenterY = (player.drawY + 0.5) * cellH;
+        const pr = unit * 0.32;
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.beginPath();
+        ctx.arc(pCenterX, pCenterY, pr, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(pCenterX - pr * 0.32, pCenterY - pr * 0.1, pr * 0.14, 0, Math.PI * 2);
+        ctx.arc(pCenterX + pr * 0.32, pCenterY - pr * 0.1, pr * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function loop(timestamp) {
+      if (!lastTime) lastTime = timestamp;
+      const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+      lastTime = timestamp;
+
+      update(dt);
+      drawForestMaze();
+      requestAnimationFrame(loop);
+    }
+
+    playBtn.addEventListener("click", startNewGame);
+    replayBtn.addEventListener("click", startNewGame);
+
+    setupLevel(1);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
